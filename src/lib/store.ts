@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { QualityEntry, SourceConfig, LiveSourceConfig, SourceSearchOutcome } from './types';
 import { normalizeDoubanCategories, type DoubanCategory } from './douban-categories';
+import { watchedTitleKey } from './cms-parser';
 import { migrateSkipMarks, type SkipMark, type SkipSegment } from './skip-marks';
 import { isQualityEntryFresh, mergeQualityEntries, qualityKey } from './quality';
 import { clearLiveProbeResultsDb, loadLiveProbeResults, saveLiveProbeResults } from './db';
@@ -210,6 +211,9 @@ export interface SourceHealthEntry {
 }
 
 interface AppState extends AppSettings {
+  /** 手动标记的已看完影片，按归一化片名保存原名，独立于播放历史。 */
+  watchedTitles: Record<string, string>;
+  setWatched: (title: string, watched: boolean) => void;
   /** 部署者通过 DEFAULT_SOURCES 环境变量预置的源（服务端下发，不持久化） */
   envSources: SourceConfig[];
   /** 已向用户展示过并自动勾选过的预置源 key（持久化：用户取消勾选后不再反复勾上） */
@@ -355,6 +359,7 @@ export const useAppStore = create<AppState>()(
       recommendSource: 'hot-list',
       recommendSourceTouched: false,
       doubanCategories: [],
+      watchedTitles: {},
       autoplayNext: true,
       // 音量放大默认关闭：开启后对所有音量档位整体抬高约 1.8 倍，交给用户显式选择
       volumeBoost: false,
@@ -838,6 +843,16 @@ export const useAppStore = create<AppState>()(
 
       clearAllSkipMarks: () => set({ skipMarks: {} }),
 
+      setWatched: (title, watched) => {
+        const key = watchedTitleKey(title);
+        const current = get().watchedTitles;
+        if (!key || Object.hasOwn(current, key) === watched) return;
+        const next = { ...current };
+        if (watched) next[key] = title.trim();
+        else delete next[key];
+        set({ watchedTitles: next });
+      },
+
       updateSettings: (patch) => {
         // 用户主动修改推荐数据源 / 封面图加载方式时打上「已选择」标记：此后部署者的
         // DEFAULT_RECOMMEND_SOURCE / DEFAULT_IMAGE_MODE 默认值不再覆盖该用户的选择
@@ -879,8 +894,9 @@ export const useAppStore = create<AppState>()(
       // v8：订阅新增 refreshDays / failStreak——两者都缺省即「纯手动 + 无失败记录」，
       //     与旧行为完全一致，因此无需改写存量数据，仅借版本号让 migrate 跑一遍。
       // v9：首页推荐新增自定义栏目列表；老快照补空数组，继续使用内置分类。
+      // v10：新增手动看完标记，不从播放进度推断。
       // 此前未声明 version 的存量数据会被视为 v0 并走 migrate 补齐。
-      version: 9,
+      version: 10,
       migrate: (persisted, version) => {
         const state = { ...((persisted ?? {}) as Partial<AppState>) };
         if (!Array.isArray(state.liveRecent)) state.liveRecent = [];
@@ -938,6 +954,7 @@ export const useAppStore = create<AppState>()(
         if (version < 9) {
           state.doubanCategories = normalizeDoubanCategories(state.doubanCategories);
         }
+        if (version < 10) state.watchedTitles = {};
         return state as AppState;
       },
       // envSources 由服务端每次下发，不进 localStorage；
@@ -961,6 +978,7 @@ export const useAppStore = create<AppState>()(
         recommendSource: s.recommendSource,
         recommendSourceTouched: s.recommendSourceTouched,
         doubanCategories: s.doubanCategories,
+        watchedTitles: s.watchedTitles,
         autoplayNext: s.autoplayNext,
         volumeBoost: s.volumeBoost,
         miniProgressBar: s.miniProgressBar,

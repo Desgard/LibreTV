@@ -1,6 +1,12 @@
+import { watchedTitleKey } from './cms-parser';
 import type { DoubanResponse } from './types';
 
 export const RECOMMEND_PAGE_SIZE = 50;
+
+/** 只过滤展示列表，分页游标和缓存始终使用上游原始数据。 */
+export function unwatchedRecommendations<T extends { title: string }>(items: T[], watched: Record<string, string>) {
+  return items.filter((item) => !Object.hasOwn(watched, watchedTitleKey(item.title)));
+}
 
 /** Keep the source's first occurrence and ordering when pages overlap. */
 export function mergeRecommendationPages(pages: DoubanResponse[]) {

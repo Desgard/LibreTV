@@ -26,6 +26,7 @@ beforeEach(() => {
     liveRecent: [],
     yellowFilter: false,
     skipMarks: {},
+    watchedTitles: {},
   });
 });
 
@@ -567,5 +568,29 @@ describe('底部细进度条设置项', () => {
     expect(store().doubanCategories).toEqual(categories);
     expect(options.partialize(store()).doubanCategories).toEqual(categories);
     store().updateSettings({ doubanCategories: [] });
+  });
+});
+
+describe('已经看完', () => {
+  it('重复标记不覆盖原名，按相同片名取消时保留其他季', () => {
+    store().setWatched(' 测试剧 第二季 ', true);
+    store().setWatched('测试剧 第2季', true);
+    store().setWatched('测试剧 第三季', true);
+    expect(Object.values(store().watchedTitles)).toEqual(['测试剧 第二季', '测试剧 第三季']);
+    store().setWatched('测试剧2', false);
+    expect(Object.values(store().watchedTitles)).toEqual(['测试剧 第三季']);
+  });
+
+  it('忽略缺失片名与直连占位标题', () => {
+    for (const title of [' ', '未知视频', '！']) store().setWatched(title, true);
+    expect(store().watchedTitles).toEqual({});
+  });
+
+  it('旧设置没有看完标记，新标记包含在持久化数据中', async () => {
+    const options = useAppStore.persist.getOptions();
+    const migrated = await options.migrate!({ doubanEnabled: true }, 9);
+    expect(migrated).toMatchObject({ doubanEnabled: true, watchedTitles: {} });
+    store().setWatched('测试剧', true);
+    expect(options.partialize!(store())).toMatchObject({ watchedTitles: { 't:测试剧': '测试剧' } });
   });
 });

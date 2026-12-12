@@ -7,6 +7,7 @@ import type { SearchResultItem, VideoDetail } from '@/lib/types';
 import { buildWatchUrl } from '@/lib/utils';
 import { formatRemarks } from '@/lib/remarks';
 import { SmartImage } from './smart-image';
+import { WatchedButton } from '@/components/watched-button';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { useToast } from './toast';
 import { cn } from '@/lib/utils';
@@ -142,10 +143,11 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
         aria-label={`${item.name} 详情`}
       >
         <div className="flex items-start justify-between gap-4 p-5 pb-3 border-b border-line shrink-0">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h2 className="text-lg font-semibold text-content break-words">{item.name}</h2>
             <span className="text-sm text-faint">{item.sourceName}</span>
           </div>
+          <WatchedButton title={item.name} />
           <button
             className="p-1.5 rounded-md text-muted hover:text-content hover:bg-hover shrink-0"
             onClick={onClose}

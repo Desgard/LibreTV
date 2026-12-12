@@ -12,10 +12,14 @@ import {
   normalizeDoubanCategories,
   type DoubanCategory,
 } from '@/lib/douban-categories';
-import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@/lib/recommendation-pages';
 import { compactRemarks } from '@/lib/remarks';
-import { SmartImage } from './smart-image';
-import { DoubanCard } from './video-card';
+import {
+  mergeRecommendationPages,
+  nextRecommendationOffset,
+  RECOMMEND_PAGE_SIZE,
+  unwatchedRecommendations,
+} from '@/lib/recommendation-pages';
+import { RecommendationCard } from './video-card';
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const POSTER_GRID_CLASS = 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-9 gap-2.5';
@@ -121,7 +125,9 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   });
 
   const tags = type === 'movie' ? MOVIE_TAGS : TV_TAGS;
-  const items = useMemo(() => mergeRecommendationPages(query.data?.pages ?? []), [query.data]);
+  const watched = useAppStore((s) => s.watchedTitles);
+  const allItems = useMemo(() => mergeRecommendationPages(query.data?.pages ?? []), [query.data]);
+  const items = useMemo(() => unwatchedRecommendations(allItems, watched), [allItems, watched]);
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
 
   useEffect(() => {
@@ -196,7 +202,7 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
         </div>
       )}
 
-      {query.isError && items.length === 0 ? (
+      {query.isError && allItems.length === 0 ? (
         <div className="text-center text-sm text-faint py-8">
           <p>推荐内容加载失败</p>
           <button className="btn-ghost btn-sm mt-2" onClick={() => void query.refetch()}>重试</button>
@@ -204,15 +210,19 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
       ) : query.isLoading ? (
         <GridSkeleton />
       ) : items.length === 0 ? (
-        <p className="text-center text-sm text-faint py-8">该分类暂无推荐内容</p>
+        !query.hasNextPage && !query.isFetchNextPageError && (
+          <p className="text-center text-sm text-faint py-8">
+            {allItems.length ? '该分类的影片都已看完' : '该分类暂无推荐内容'}
+          </p>
+        )
       ) : (
         <div data-recommendation-grid className={POSTER_GRID_CLASS}>
           {items.map((item) => (
-            <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
+            <RecommendationCard key={item.id} item={item} onClick={() => onPick(item.title)} />
           ))}
         </div>
       )}
-      {items.length > 0 && (
+      {(items.length > 0 || query.hasNextPage || query.isFetchNextPageError) && (
         <div ref={loadMoreRef} data-recommendation-more className="text-center text-sm text-muted py-6">
           {query.isFetchingNextPage ? (
             <p role="status">正在加载更多推荐...</p>
@@ -285,14 +295,15 @@ function SourcesLatestView({
     queryKey: ['sources-latest', sourceSignature, yellowFilter],
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => api.latest(activeSources, pageParam, yellowFilter, signal),
-    getNextPageParam: (last, _pages, lastPage) => (last.hasMore ? lastPage + 1 : undefined),
+    getNextPageParam: (last, _pages, lastPage) => (last.hasMore && lastPage < 50 ? lastPage + 1 : undefined),
     enabled: activeSources.length > 0,
     staleTime: 3 * 60 * 1000,
     retry: false,
   });
 
   // 同名影片合并，保留有封面的条目并记录来源数量
-  const items = useMemo(() => {
+  const watched = useAppStore((s) => s.watchedTitles);
+  const allItems = useMemo(() => {
     const byTitle = new Map<string, { item: SearchResultItem; count: number }>();
     for (const page of query.data?.pages ?? []) {
       for (const raw of page.list) {
@@ -307,8 +318,9 @@ function SourcesLatestView({
         }
       }
     }
-    return Array.from(byTitle.values());
+    return Array.from(byTitle, ([title, entry]) => ({ title, ...entry }));
   }, [query.data]);
+  const items = useMemo(() => unwatchedRecommendations(allItems, watched), [allItems, watched]);
 
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
 
@@ -346,7 +358,7 @@ function SourcesLatestView({
         ))}
       </div>
 
-      {query.isError && items.length === 0 ? (
+      {query.isError && allItems.length === 0 ? (
         <div className="text-center text-sm text-faint py-8">
           <p>片源内容加载失败</p>
           <button className="btn-ghost btn-sm mt-2" onClick={() => void query.refetch()}>重试</button>
@@ -354,21 +366,26 @@ function SourcesLatestView({
       ) : query.isLoading ? (
         <GridSkeleton />
       ) : items.length === 0 ? (
-        <p className="text-center text-sm text-faint py-8">当前勾选片源暂未返回最新列表</p>
+        !query.hasNextPage && !query.isFetchNextPageError && (
+          <p className="text-center text-sm text-faint py-8">
+            {allItems.length ? '当前片源的影片都已看完' : '当前勾选片源暂未返回最新列表'}
+          </p>
+        )
       ) : (
         <div className={POSTER_GRID_CLASS}>
-          {items.map(({ item, count }) => (
-            <SourcePosterCard
+          {items.map(({ title, item, count }) => (
+            <RecommendationCard
               key={`${item.sourceKey}_${item.vodId}`}
-              item={item}
-              sourceCount={count}
+              item={{ title, cover: item.pic ?? '' }}
+              sourceLabel={count > 1 ? `${count} 源` : item.sourceName}
+              remarks={compactRemarks(item.remarks)}
               onClick={() => (onOpenDetail ? onOpenDetail(item) : onPick(item.name))}
             />
           ))}
         </div>
       )}
 
-      {items.length > 0 && (
+      {(items.length > 0 || query.hasNextPage || query.isFetchNextPageError) && (
         <div ref={loadMoreRef} className="text-center text-sm text-muted py-6">
           {query.isFetchingNextPage ? (
             <p role="status">正在加载更多片源内容...</p>
@@ -389,74 +406,6 @@ function SourcesLatestView({
   );
 }
 
-function SourcePosterCard({
-  item,
-  sourceCount,
-  onClick,
-}: {
-  item: SearchResultItem;
-  sourceCount: number;
-  onClick: () => void;
-}) {
-  const imageProxyMode = useAppStore((s) => s.imageProxyMode);
-  const customImageProxy = useAppStore((s) => s.customImageProxy);
-  const [imgFailed, setImgFailed] = useState(false);
-  useEffect(() => setImgFailed(false), [item.pic]);
-  const remarks = compactRemarks(item.remarks);
-
-  return (
-    <div
-      className="card cursor-pointer hover:scale-[1.03] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onClick();
-        }
-      }}
-    >
-      <div className="relative aspect-[2/3] bg-chip">
-        {item.pic && !imgFailed ? (
-          <SmartImage
-            url={item.pic}
-            mode={imageProxyMode}
-            customProxy={customImageProxy}
-            alt={item.name}
-            className="w-full h-full object-cover"
-            onExhausted={() => setImgFailed(true)}
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center bg-chip">
-            <svg className="w-8 h-8 text-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M7 4v16m10-16v16M3 6a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm8 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6z"
-              />
-            </svg>
-          </div>
-        )}
-        <span className="absolute top-1.5 left-1.5 tag bg-black/70 text-white/90 max-w-[60%] truncate">
-          {sourceCount > 1 ? `${sourceCount} 源` : item.sourceName}
-        </span>
-        {remarks && (
-          <span className="absolute bottom-1.5 right-1.5 tag bg-black/75 text-white/90 max-w-[85%] truncate">
-            {remarks}
-          </span>
-        )}
-      </div>
-      <div className="p-2">
-        <div className="text-xs font-medium text-content truncate" title={item.name}>
-          {item.name}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /** Bangumi 每日放送：星期筛选，一次拉全量无分页 */
 function BangumiView({ onPick }: { onPick: (title: string) => void }) {
   const [weekday, setWeekday] = useState<number | 'all'>('all');
@@ -466,12 +415,15 @@ function BangumiView({ onPick }: { onPick: (title: string) => void }) {
     queryFn: ({ signal }) => api.bangumiCalendar(signal),
   });
 
+  const watched = useAppStore((s) => s.watchedTitles);
   let items: DoubanItem[] = [];
   if (query.data) {
     items = weekday === 'all'
       ? query.data.days.flatMap((d) => d.items)
       : (query.data.days.find((d) => d.weekday === weekday)?.items ?? []);
   }
+
+  items = unwatchedRecommendations(items, watched);
 
   return (
     <section aria-label="新番放送推荐">
@@ -490,10 +442,12 @@ function BangumiView({ onPick }: { onPick: (title: string) => void }) {
         <p className="text-center text-sm text-faint py-8">推荐内容加载失败，可稍后重试或在设置中关闭</p>
       ) : query.isLoading ? (
         <GridSkeleton />
+      ) : items.length === 0 ? (
+        <p className="text-center text-sm text-faint py-8">暂无更多推荐</p>
       ) : (
         <div className={POSTER_GRID_CLASS}>
           {items.map((item) => (
-            <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
+            <RecommendationCard key={item.id} item={item} onClick={() => onPick(item.title)} />
           ))}
         </div>
       )}
@@ -534,7 +488,8 @@ function HotListView({ onPick }: { onPick: (title: string) => void }) {
     },
   });
 
-  const items = query.data?.items ?? [];
+  const watched = useAppStore((s) => s.watchedTitles);
+  const items = unwatchedRecommendations(query.data?.items ?? [], watched);
 
   return (
     <section aria-label="影视榜单推荐">
@@ -553,10 +508,12 @@ function HotListView({ onPick }: { onPick: (title: string) => void }) {
         <p className="text-center text-sm text-faint py-8">推荐内容加载失败，可稍后重试或在设置中关闭</p>
       ) : query.isLoading ? (
         <GridSkeleton />
+      ) : items.length === 0 ? (
+        <p className="text-center text-sm text-faint py-8">暂无更多推荐</p>
       ) : (
         <div className={POSTER_GRID_CLASS}>
           {items.map((item) => (
-            <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
+            <RecommendationCard key={item.id} item={item} onClick={() => onPick(item.title)} />
           ))}
         </div>
       )}
