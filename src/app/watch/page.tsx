@@ -31,6 +31,7 @@ import { enqueueDownload } from '@/components/download-manager';
 import { Icon } from '@/components/icon';
 import { useAuth } from '@/components/auth';
 import { WatchedButton } from '@/components/watched-button';
+import { FollowButton } from '@/components/follow-button';
 import { resolveSource, useAppStore } from '@/lib/store';
 import { qualityKey } from '@/lib/quality';
 import {
@@ -136,6 +137,19 @@ function WatchContent() {
     return indexParam;
   }, [episodes, indexParam]);
 
+  // 播放页顺带拿到了最新详情：同一片源的追剧条目直接刷新集数
+  useEffect(() => {
+    if (!source || !detailQuery.data) return;
+    useAppStore.getState().updateFollowed(
+      { title: videoTitle, sourceUrl: source.url, vodId },
+      {
+        total: detailQuery.data.episodes.length,
+        remarks: detailQuery.data.videoInfo.remarks,
+        pic: detailQuery.data.videoInfo.cover,
+      }
+    );
+  }, [source?.url, vodId, videoTitle, detailQuery.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 跳过片段按剧名记忆：换集不变，换源到同名资源也能命中。
   // 标题缺失（直连链接）时退回 source:vodId，至少保证本源本片可用。
   const skipMarkFallback = `${sourceKey}:${vodId || currentUrl}`;
@@ -195,12 +209,14 @@ function WatchContent() {
   // 播放中与暂停时的进度落盘逻辑一致，共用同一回调
   const handleProgress = useCallback(
     (position: number, duration: number) => {
+      // 播放超过 10 秒才算看过，点开即退不消掉更新标记
+      if (position > 10) useAppStore.getState().markEpisodeSeen(videoTitle, currentIndex + 1);
       if (vodId) {
         saveProgress(sourceKey, vodId, currentIndex, position, duration).catch(() => {});
         updateHistoryProgress(sourceKey, vodId || currentUrl, position, duration).catch(() => {});
       }
     },
-    [sourceKey, vodId, currentIndex, currentUrl]
+    [sourceKey, vodId, currentIndex, currentUrl, videoTitle]
   );
 
   // 自动连播的 800ms 延迟切集要在卸载时取消，避免离开页面后跳转
@@ -211,10 +227,11 @@ function WatchContent() {
 
   const handleEnded = useCallback(() => {
     if (vodId) clearProgress(sourceKey, vodId, currentIndex).catch(() => {});
+    useAppStore.getState().markEpisodeSeen(videoTitle, currentIndex + 1);
     if (store.autoplayNext && currentIndex < episodes.length - 1) {
       autoNextTimer.current = setTimeout(() => goEpisode(currentIndex + 1), 800);
     }
-  }, [store.autoplayNext, currentIndex, episodes.length, goEpisode, sourceKey, vodId]);
+  }, [store.autoplayNext, currentIndex, episodes.length, goEpisode, sourceKey, vodId, videoTitle]);
 
   // 快捷键（Shift+I/O/S/E）记录片段：校验后写入
   const handleRecordSegment = useCallback(
@@ -408,6 +425,9 @@ function WatchContent() {
                   <span className="ml-1 inline-block size-1.5 rounded-full bg-faint" aria-label="本剧跳过已关闭" />
                 )}
               </button>
+              {vodId && detailQuery.data && (
+                <FollowButton title={videoTitle} source={source} vodId={vodId} detail={detailQuery.data} />
+              )}
               <WatchedButton title={videoTitle} />
               <label className="flex items-center gap-1.5 text-xs text-muted ml-auto cursor-pointer">
                 <input

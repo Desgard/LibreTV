@@ -8,6 +8,8 @@ import { buildWatchUrl } from '@/lib/utils';
 import { formatRemarks } from '@/lib/remarks';
 import { SmartImage } from './smart-image';
 import { WatchedButton } from '@/components/watched-button';
+import { FollowButton } from '@/components/follow-button';
+import { watchedTitleKey } from '@/lib/cms-parser';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { useToast } from './toast';
 import { cn } from '@/lib/utils';
@@ -93,6 +95,9 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
 
   const episodes = detail ? (reversed ? [...detail.episodes].reverse() : detail.episodes) : [];
   const info = detail?.videoInfo;
+  const source = resolveSource(store, item.sourceKey, { url: item.sourceUrl, name: item.sourceName });
+  // 追剧的剧集：超出「已看到」的集数打上新集标记
+  const followed = store.followedSeries[watchedTitleKey(item.name)];
 
   const play = (index: number) => {
     if (!detail || !detail.episodes[index]) return;
@@ -147,6 +152,9 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
             <h2 className="text-lg font-semibold text-content break-words">{item.name}</h2>
             <span className="text-sm text-faint">{item.sourceName}</span>
           </div>
+          {!loading && !error && detail && source && (
+            <FollowButton title={item.name} source={source} vodId={item.vodId} pic={item.pic} detail={detail} />
+          )}
           <WatchedButton title={item.name} />
           <button
             className="p-1.5 rounded-md text-muted hover:text-content hover:bg-hover shrink-0"
@@ -223,13 +231,19 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                   <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-7 gap-2 max-h-[40vh] overflow-y-auto scrollbar-thin pr-1">
                     {episodes.map((_, i) => {
                       const realIndex = reversed ? detail.episodes.length - 1 - i : i;
+                      const isNew = Boolean(followed) && realIndex >= followed.seen;
                       return (
                         <button
                           key={realIndex}
-                          className="btn-ghost btn-sm !px-1 text-center"
+                          className="btn-ghost btn-sm !px-1 text-center relative"
                           onClick={() => play(realIndex)}
                         >
                           {realIndex + 1}
+                          {isNew && (
+                            <span className="absolute top-1 right-1 size-1.5 rounded-full bg-red-600">
+                              <span className="sr-only">新更新</span>
+                            </span>
+                          )}
                         </button>
                       );
                     })}

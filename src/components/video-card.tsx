@@ -396,12 +396,16 @@ export function VideoCard({ item, onClick }: { item: SearchResultItem; onClick: 
 
 /** 四个首页栏目共用推荐卡片，片源最新额外显示来源和更新进度。 */
 export function RecommendationCard({
-  item, onClick, sourceLabel, remarks,
+  item, onClick, sourceLabel, remarks, badge, action,
 }: {
   item: { title: string; cover: string; rating?: string };
   onClick: () => void;
   sourceLabel?: string;
   remarks?: string;
+  /** 右上角醒目提示（追剧的更新标记） */
+  badge?: string;
+  /** 替换片名右侧默认的「看完」按钮 */
+  action?: React.ReactNode;
 }) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
@@ -437,6 +441,11 @@ export function RecommendationCard({
             {remarks}
           </span>
         )}
+        {badge && (
+          <span className="absolute top-1.5 right-1.5 tag bg-red-600 text-white font-medium shadow">
+            {badge}
+          </span>
+        )}
         {item.rating && (
           <span className={cn('absolute top-1.5 right-1.5 tag bg-black/70 text-rating font-medium')}>
             ★ {item.rating}
@@ -454,7 +463,7 @@ export function RecommendationCard({
           {item.title}
         </button>
         <div className="relative">
-          <WatchedButton title={item.title} compact />
+          {action ?? <WatchedButton title={item.title} compact />}
         </div>
       </div>
     </div>
