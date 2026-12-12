@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { SearchResultItem, SourceConfig } from '@/lib/types';
+import { WatchedButton } from '@/components/watched-button';
 import { useAppStore } from '@/lib/store';
 import { qualityKey } from '@/lib/quality';
 import { compactRemarks, formatRemarks, inferGroupRemarks } from '@/lib/remarks';
@@ -401,19 +402,7 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
   useEffect(() => setImgFailed(false), [item.cover]);
 
   return (
-    <div
-      className="card cursor-pointer hover:scale-[1.03] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          // 阻止空格触发页面滚动（AggregatedCard 已是此写法，此处对齐）
-          e.preventDefault();
-          onClick();
-        }
-      }}
-    >
+    <div className="card relative hover:scale-[1.03] hover:shadow-md">
       <div className="relative aspect-[2/3] bg-chip">
         {item.cover && !imgFailed ? (
           <SmartImage
@@ -437,9 +426,18 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
           </span>
         )}
       </div>
-      <div className="p-2">
-        <div className="text-xs font-medium text-content truncate" title={item.title}>
+      {/* 片名按钮的伪元素覆盖整张卡片，看完按钮独立接收点击和键盘操作。 */}
+      <div className="flex items-center pl-2">
+        <button
+          type="button"
+          className="flex-1 truncate text-left text-xs font-medium text-content after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent"
+          title={item.title}
+          onClick={onClick}
+        >
           {item.title}
+        </button>
+        <div className="relative">
+          <WatchedButton title={item.title} compact />
         </div>
       </div>
     </div>

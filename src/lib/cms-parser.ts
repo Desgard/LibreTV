@@ -211,6 +211,17 @@ function parseSeasonSuffix(
   return { base: match[1], season, explicit: Boolean(explicit) };
 }
 
+/** 跨源精确匹配片名，将「第二季」「第2季」与片名末尾的 2 统一。 */
+export function watchedTitleKey(title: string): string {
+  const name = title.trim().normalize('NFKC');
+  if (!name || name === '未知视频') return '';
+  const suffix = parseSeasonSuffix(name);
+  const normalized = suffix?.explicit
+    ? normalizeTitle(suffix.base) + suffix.season
+    : normalizeTitle(name);
+  return normalized ? `t:${normalized}` : '';
+}
+
 /** 数字必须完整命中，避免第 2 季误匹配 12 或 20。 */
 function includesKeyword(title: string, keyword: string): boolean {
   if (!title || !keyword) return false;

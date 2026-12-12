@@ -750,6 +750,7 @@ function CustomProxyInput() {
 
 function HomePanel() {
   const store = useAppStore();
+  const watched = Object.values(store.watchedTitles).reverse();
   return (
     <section>
       <SectionTitle title="首页与内容过滤" />
@@ -776,6 +777,28 @@ function HomePanel() {
             { value: 'hot-list', label: '影视榜单', hint: '豆瓣周榜 / 百度热播' },
           ]}
         />
+        {watched.length > 0 && (
+          <details className="rounded-lg border border-line p-3">
+            <summary className="cursor-pointer text-sm font-medium text-content">
+              已经看完（{watched.length}）
+            </summary>
+            <p className="mt-2 text-xs text-faint">首页已隐藏这些影片。恢复推荐会取消看完标记。</p>
+            <ul className="mt-2 max-h-60 overflow-y-auto scrollbar-thin">
+              {watched.map((title) => (
+                <li key={title} className="flex items-center justify-between gap-2 py-1">
+                  <span className="truncate text-sm text-content" title={title}>{title}</span>
+                  <button
+                    className="btn-ghost btn-sm shrink-0"
+                    aria-label={`恢复推荐《${title}》`}
+                    onClick={() => store.setWatched(title, false)}
+                  >
+                    恢复推荐
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         <DoubanCategoryEditor />
       </div>
     </section>

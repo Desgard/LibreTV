@@ -12,12 +12,17 @@ import {
   normalizeDoubanCategories,
   type DoubanCategory,
 } from '@/lib/douban-categories';
-import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@/lib/recommendation-pages';
+import {
+  mergeRecommendationPages,
+  nextRecommendationOffset,
+  RECOMMEND_PAGE_SIZE,
+  unwatchedRecommendations,
+} from '@/lib/recommendation-pages';
 import { DoubanCard } from './video-card';
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
-/** 首页推荐区：数据源由设置决定（豆瓣热门 / Bangumi 新番放送 / 影视热榜），二选一展示 */
+/** 首页推荐区：数据源由设置决定（豆瓣热门 / Bangumi 新番放送 / 影视热榜），三选一展示 */
 export function RecommendSection({ onPick }: { onPick: (title: string) => void }) {
   const doubanEnabled = useAppStore((s) => s.doubanEnabled);
   const recommendSource = useAppStore((s) => s.recommendSource);
@@ -67,7 +72,9 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   });
 
   const tags = type === 'movie' ? MOVIE_TAGS : TV_TAGS;
-  const items = useMemo(() => mergeRecommendationPages(query.data?.pages ?? []), [query.data]);
+  const watched = useAppStore((s) => s.watchedTitles);
+  const allItems = useMemo(() => mergeRecommendationPages(query.data?.pages ?? []), [query.data]);
+  const items = useMemo(() => unwatchedRecommendations(allItems, watched), [allItems, watched]);
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
 
   useEffect(() => {
@@ -142,7 +149,7 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
         </div>
       )}
 
-      {query.isError && items.length === 0 ? (
+      {query.isError && allItems.length === 0 ? (
         <div className="text-center text-sm text-faint py-8">
           <p>推荐内容加载失败</p>
           <button className="btn-ghost btn-sm mt-2" onClick={() => void query.refetch()}>重试</button>
@@ -150,7 +157,11 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
       ) : query.isLoading ? (
         <GridSkeleton />
       ) : items.length === 0 ? (
-        <p className="text-center text-sm text-faint py-8">该分类暂无推荐内容</p>
+        !query.hasNextPage && !query.isFetchNextPageError && (
+          <p className="text-center text-sm text-faint py-8">
+            {allItems.length ? '该分类的影片都已看完' : '该分类暂无推荐内容'}
+          </p>
+        )
       ) : (
         <div data-recommendation-grid className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
           {items.map((item) => (
@@ -158,7 +169,7 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
           ))}
         </div>
       )}
-      {items.length > 0 && (
+      {(items.length > 0 || query.hasNextPage || query.isFetchNextPageError) && (
         <div ref={loadMoreRef} data-recommendation-more className="text-center text-sm text-muted py-6">
           {query.isFetchingNextPage ? (
             <p role="status">正在加载更多推荐...</p>
@@ -187,12 +198,15 @@ function BangumiView({ onPick }: { onPick: (title: string) => void }) {
     queryFn: ({ signal }) => api.bangumiCalendar(signal),
   });
 
+  const watched = useAppStore((s) => s.watchedTitles);
   let items: DoubanItem[] = [];
   if (query.data) {
     items = weekday === 'all'
       ? query.data.days.flatMap((d) => d.items)
       : (query.data.days.find((d) => d.weekday === weekday)?.items ?? []);
   }
+
+  items = unwatchedRecommendations(items, watched);
 
   return (
     <section aria-label="新番放送推荐">
@@ -211,6 +225,8 @@ function BangumiView({ onPick }: { onPick: (title: string) => void }) {
         <p className="text-center text-sm text-faint py-8">推荐内容加载失败，可稍后重试或在设置中关闭</p>
       ) : query.isLoading ? (
         <GridSkeleton />
+      ) : items.length === 0 ? (
+        <p className="text-center text-sm text-faint py-8">暂无更多推荐</p>
       ) : (
         <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
           {items.map((item) => (
@@ -240,7 +256,8 @@ function HotListView({ onPick }: { onPick: (title: string) => void }) {
     queryFn: ({ signal }) => api.hotList(listId, signal),
   });
 
-  const items = query.data?.items ?? [];
+  const watched = useAppStore((s) => s.watchedTitles);
+  const items = unwatchedRecommendations(query.data?.items ?? [], watched);
 
   return (
     <section aria-label="影视榜单推荐">
@@ -256,6 +273,8 @@ function HotListView({ onPick }: { onPick: (title: string) => void }) {
         <p className="text-center text-sm text-faint py-8">推荐内容加载失败，可稍后重试或在设置中关闭</p>
       ) : query.isLoading ? (
         <GridSkeleton />
+      ) : items.length === 0 ? (
+        <p className="text-center text-sm text-faint py-8">暂无更多推荐</p>
       ) : (
         <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
           {items.map((item) => (

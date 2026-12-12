@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mergeRecommendationPages, nextRecommendationOffset } from './recommendation-pages';
+import { mergeRecommendationPages, nextRecommendationOffset, unwatchedRecommendations } from './recommendation-pages';
 import type { DoubanResponse } from './types';
 
 const page = (...ids: string[]): DoubanResponse => ({ items: ids.map((id) => ({ id, title: id, cover: '' })) });
@@ -31,4 +31,22 @@ it('keeps the first metadata for duplicate IDs and does not mutate cached pages'
   second.items[0].title = 'changed';
   expect(mergeRecommendationPages([first, second])[0].title).toBe('1');
   expect(second.items[0].title).toBe('changed');
+});
+
+it('按归一化片名跨源过滤，保留不同季和相似片名，取消后可使用原始缓存', () => {
+  const items = page('Test！剧 第２季', 'test剧2', 'Test剧 第十二季', 'Test剧', 'Test剧2外传').items;
+  const watched = { 't:test剧2': 'Test剧 第二季' };
+  expect(unwatchedRecommendations(items, watched).map((i) => i.title)).toEqual([
+    'Test剧 第十二季', 'Test剧', 'Test剧2外传',
+  ]);
+  expect(unwatchedRecommendations(items, {})).toHaveLength(5);
+});
+
+it('整页已看完仍可继续按上游数据翻页', () => {
+  const first = page('甲');
+  const watched = { 't:甲': '甲' };
+  expect(unwatchedRecommendations(first.items, watched)).toEqual([]);
+  expect(nextRecommendationOffset(first, [first], 0)).toBe(50);
+  const items = mergeRecommendationPages([first, page('甲', '乙')]);
+  expect(unwatchedRecommendations(items, watched)).toEqual(page('乙').items);
 });
