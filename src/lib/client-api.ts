@@ -210,6 +210,15 @@ export const api = {
     return request<DoubanResponse>(`/api/hot-list?${sp.toString()}`, { signal });
   },
 
+  /** 拉取已选点播源的最新更新列表（首页「片源最新」推荐模式） */
+  latest: (sources: SourceConfig[], page: number, filterAdult: boolean, signal?: AbortSignal) =>
+    request<{ list: SearchResultItem[]; hasMore: boolean }>('/api/latest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sources, page, filterAdult }),
+      signal,
+    }),
+
   /** 换源：按标题跨源搜索并取详情，附带接口耗时（测速）；支持 signal 以便关闭弹窗时中止在途请求 */
   detailSpeed: async (id: string, source: SourceConfig, signal?: AbortSignal) => {
     const start = performance.now();

@@ -181,7 +181,7 @@ function HomeContent() {
     <div className="min-h-screen flex flex-col">
       <Header />
 
-      <main className="relative flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+      <main className="relative flex-1 max-w-7xl w-full mx-auto px-4 py-5">
         {/* 首屏氛围渐变 */}
         {!urlQuery && (
           <div
@@ -195,7 +195,7 @@ function HomeContent() {
         )}
 
         {/* 搜索区 */}
-        <section className={cn('flex flex-col items-center', urlQuery ? 'mb-6' : 'mt-8 mb-8')}>
+        <section className={cn('flex flex-col items-center', urlQuery ? 'mb-6' : 'mt-4 mb-6')}>
           {!urlQuery && (
             <header className="text-center mb-6">
               <h1 className="text-4xl sm:text-5xl font-bold brand-gradient">LibreTV</h1>
@@ -385,6 +385,7 @@ function HomeContent() {
               setInput(title);
               runSearch(title);
             }}
+            onOpenDetail={(item) => setDetailItem(item)}
           />
         )}
       </main>
