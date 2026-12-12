@@ -8,7 +8,7 @@ vi.mock('./db', () => ({
   saveLiveProbeResults: vi.fn(async () => {}),
 }));
 
-import { isInDisabledSubscription, isSourceDisabled, keyBelongsToSubscription, SOURCE_DISABLE_LADDER, subKeyPrefix, useAppStore } from './store';
+import { isInDisabledSubscription, isSourceDisabled, keyBelongsToSubscription, SOURCE_DISABLE_LADDER, subKeyPrefix, unseenEpisodes, useAppStore } from './store';
 import type { SourceConfig } from './types';
 
 const store = () => useAppStore.getState();
@@ -27,6 +27,7 @@ beforeEach(() => {
     yellowFilter: false,
     skipMarks: {},
     watchedTitles: {},
+    followedSeries: {},
   });
 });
 
@@ -592,5 +593,52 @@ describe('已经看完', () => {
     expect(migrated).toMatchObject({ doubanEnabled: true, watchedTitles: {} });
     store().setWatched('测试剧', true);
     expect(options.partialize!(store())).toMatchObject({ watchedTitles: { 't:测试剧': '测试剧' } });
+  });
+});
+
+describe('追剧', () => {
+  const entry = {
+    title: '测试剧 第二季',
+    sourceKey: 'a',
+    sourceName: 'A',
+    sourceUrl: 'https://a.example.com/api',
+    vodId: '1',
+    total: 10,
+    seen: 10,
+    addedAt: 0,
+    checkedAt: 0,
+  };
+  const only = () => Object.values(store().followedSeries)[0];
+
+  it('源更新后出现未看集数，看过之后消除且不回退', () => {
+    store().followSeries(entry);
+    store().updateFollowed(entry, { total: 12 });
+    expect(unseenEpisodes(only())).toBe(2);
+    store().markEpisodeSeen('测试剧 第2季', 11);
+    expect(unseenEpisodes(only())).toBe(1);
+    store().markEpisodeSeen(entry.title, 12);
+    store().markEpisodeSeen(entry.title, 3);
+    expect(only().seen).toBe(12);
+    // 源临时少返回几集再恢复，不会重新提示
+    store().updateFollowed(entry, { total: 9 });
+    store().updateFollowed(entry, { total: 12 });
+    expect(unseenEpisodes(only())).toBe(0);
+  });
+
+  it('其他片源或空结果不覆盖集数；取消后移除', () => {
+    store().followSeries(entry);
+    store().updateFollowed({ ...entry, sourceUrl: 'https://b.example.com/api' }, { total: 99 });
+    store().updateFollowed({ ...entry, vodId: '2' }, { total: 99 });
+    store().updateFollowed(entry, { total: 0 });
+    expect(only().total).toBe(10);
+    store().unfollowSeries(entry.title);
+    expect(store().followedSeries).toEqual({});
+  });
+
+  it('旧设置升级后带空列表，列表会持久化', async () => {
+    const options = useAppStore.persist.getOptions();
+    expect(await options.migrate!({ watchedTitles: {} }, 10)).toMatchObject({ followedSeries: {} });
+    store().followSeries(entry);
+    expect(options.partialize!(store())).toMatchObject({ followedSeries: { 't:测试剧2': entry } });
   });
 });

@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Header } from '@/components/header';
 import { RecommendSection } from '@/components/douban-section';
 import { DetailModal } from '@/components/detail-modal';
+import { FollowSection } from '@/components/follow-section';
 import { AggregatedCard, aggregateResults } from '@/components/video-card';
 import { useAppStore, resolveSource, isInDisabledSubscription, isSourceDisabled } from '@/lib/store';
 import { api } from '@/lib/client-api';
@@ -378,7 +379,9 @@ function HomeContent() {
           </section>
         )}
 
-        {/* 首页推荐（有搜索时隐藏） */}
+        {/* 追剧与首页推荐（有搜索时隐藏） */}
+        {!urlQuery && <FollowSection onOpenDetail={setDetailItem} />}
+
         {!urlQuery && (
           <RecommendSection
             onPick={(title) => {

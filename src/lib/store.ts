@@ -93,6 +93,30 @@ export interface SourceSubscription {
   failStreak?: number;
 }
 
+/** 追剧条目：记住从哪个源追的，用于检查更新与续播 */
+export interface FollowedSeries {
+  title: string;
+  sourceKey: string;
+  sourceName: string;
+  /** 订阅同步会按序号重排源 key，定位片源以接口地址为准 */
+  sourceUrl: string;
+  sourceDetail?: string;
+  vodId: string;
+  pic?: string;
+  remarks?: string;
+  /** 追的源最近一次返回的集数 */
+  total: number;
+  /** 已看到（含追剧时已有）的最大集数；total 超出它的部分即「新更新未看」 */
+  seen: number;
+  addedAt: number;
+  checkedAt: number;
+}
+
+/** 更新了但还没看的集数 */
+export function unseenEpisodes(entry: Pick<FollowedSeries, 'total' | 'seen'>): number {
+  return Math.max(0, entry.total - entry.seen);
+}
+
 /** 删除点播源后的撤销快照 */
 export interface RemovedSourceSnapshot {
   entry: SourceConfig;
@@ -214,6 +238,18 @@ interface AppState extends AppSettings {
   /** 手动标记的已看完影片，按归一化片名保存原名，独立于播放历史。 */
   watchedTitles: Record<string, string>;
   setWatched: (title: string, watched: boolean) => void;
+  /** 追剧列表，按归一化片名保存 */
+  followedSeries: Record<string, FollowedSeries>;
+  /** 加入追剧（撤销取消时也用它回填）；片名无效时忽略 */
+  followSeries: (entry: FollowedSeries) => void;
+  unfollowSeries: (title: string) => void;
+  /** 记录看到第几集（从 1 起），只增不减；换源观看同名剧同样生效 */
+  markEpisodeSeen: (title: string, episode: number) => void;
+  /** 写入检查结果；仅当片源与条目一致时生效，避免别的源的集数串进来 */
+  updateFollowed: (
+    from: { title: string; sourceUrl: string; vodId: string },
+    latest: { total: number; remarks?: string; pic?: string }
+  ) => void;
   /** 部署者通过 DEFAULT_SOURCES 环境变量预置的源（服务端下发，不持久化） */
   envSources: SourceConfig[];
   /** 已向用户展示过并自动勾选过的预置源 key（持久化：用户取消勾选后不再反复勾上） */
@@ -360,6 +396,7 @@ export const useAppStore = create<AppState>()(
       recommendSourceTouched: false,
       doubanCategories: [],
       watchedTitles: {},
+      followedSeries: {},
       autoplayNext: true,
       // 音量放大默认关闭：开启后对所有音量档位整体抬高约 1.8 倍，交给用户显式选择
       volumeBoost: false,
@@ -853,6 +890,46 @@ export const useAppStore = create<AppState>()(
         set({ watchedTitles: next });
       },
 
+      followSeries: (entry) => {
+        const key = watchedTitleKey(entry.title);
+        if (!key) return;
+        set({ followedSeries: { ...get().followedSeries, [key]: entry } });
+      },
+
+      unfollowSeries: (title) => {
+        const key = watchedTitleKey(title);
+        if (!Object.hasOwn(get().followedSeries, key)) return;
+        const next = { ...get().followedSeries };
+        delete next[key];
+        set({ followedSeries: next });
+      },
+
+      markEpisodeSeen: (title, episode) => {
+        const key = watchedTitleKey(title);
+        const entry = get().followedSeries[key];
+        // 播放中高频调用：没有变化时不 set
+        if (!entry || episode <= entry.seen) return;
+        set({ followedSeries: { ...get().followedSeries, [key]: { ...entry, seen: episode } } });
+      },
+
+      updateFollowed: ({ title, sourceUrl, vodId }, latest) => {
+        const key = watchedTitleKey(title);
+        const entry = get().followedSeries[key];
+        if (!entry || entry.sourceUrl !== sourceUrl || entry.vodId !== vodId || latest.total < 1) return;
+        set({
+          followedSeries: {
+            ...get().followedSeries,
+            [key]: {
+              ...entry,
+              total: latest.total,
+              remarks: latest.remarks ?? entry.remarks,
+              pic: latest.pic ?? entry.pic,
+              checkedAt: Date.now(),
+            },
+          },
+        });
+      },
+
       updateSettings: (patch) => {
         // 用户主动修改推荐数据源 / 封面图加载方式时打上「已选择」标记：此后部署者的
         // DEFAULT_RECOMMEND_SOURCE / DEFAULT_IMAGE_MODE 默认值不再覆盖该用户的选择
@@ -895,8 +972,9 @@ export const useAppStore = create<AppState>()(
       //     与旧行为完全一致，因此无需改写存量数据，仅借版本号让 migrate 跑一遍。
       // v9：首页推荐新增自定义栏目列表；老快照补空数组，继续使用内置分类。
       // v10：新增手动看完标记，不从播放进度推断。
+      // v11：新增追剧列表。
       // 此前未声明 version 的存量数据会被视为 v0 并走 migrate 补齐。
-      version: 10,
+      version: 11,
       migrate: (persisted, version) => {
         const state = { ...((persisted ?? {}) as Partial<AppState>) };
         if (!Array.isArray(state.liveRecent)) state.liveRecent = [];
@@ -955,6 +1033,7 @@ export const useAppStore = create<AppState>()(
           state.doubanCategories = normalizeDoubanCategories(state.doubanCategories);
         }
         if (version < 10) state.watchedTitles = {};
+        if (version < 11) state.followedSeries = {};
         return state as AppState;
       },
       // envSources 由服务端每次下发，不进 localStorage；
@@ -979,6 +1058,7 @@ export const useAppStore = create<AppState>()(
         recommendSourceTouched: s.recommendSourceTouched,
         doubanCategories: s.doubanCategories,
         watchedTitles: s.watchedTitles,
+        followedSeries: s.followedSeries,
         autoplayNext: s.autoplayNext,
         volumeBoost: s.volumeBoost,
         miniProgressBar: s.miniProgressBar,
